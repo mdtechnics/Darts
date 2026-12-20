@@ -1,7 +1,7 @@
 "use strict";
 
-const CACHE_NAME = "darts-score-v9";
-const APP_FILES = ["./", "./index.html", "./camera-scoring.js", "./manifest.webmanifest", "./icon.svg", "./apple-touch-icon.png"];
+const CACHE_NAME = "darts-score-v10";
+const APP_FILES = ["./", "./index.html", "./camera-scoring.js", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", event => {
   const requests = APP_FILES.map(file => new Request(file, { cache: "reload" }));
@@ -13,9 +13,8 @@ self.addEventListener("activate", event => {
   event.waitUntil(
     caches.keys().then(keys => Promise.all(
       keys.filter(key => key.startsWith("darts-score-") && key !== CACHE_NAME).map(key => caches.delete(key))
-    ))
+    )).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener("fetch", event => {
