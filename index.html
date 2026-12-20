@@ -1521,9 +1521,11 @@
       window.addEventListener("pagehide", stopCamera);
       window.addEventListener("resize", positionCameraOverlay);
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
-        navigator.serviceWorker.register("./service-worker.js").catch(error => {
-          console.error("Offline-ondersteuning kon niet worden ingeschakeld.", error);
-        });
+        navigator.serviceWorker.register("./service-worker.js", { updateViaCache: "none" })
+          .then(registration => registration.update())
+          .catch(error => {
+            console.error("De service worker kon niet worden bijgewerkt.", error);
+          });
       }
     })();
   </script>
