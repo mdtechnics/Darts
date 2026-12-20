@@ -1,6 +1,6 @@
 "use strict";
 
-const CACHE_NAME = "darts-score-v7";
+const CACHE_NAME = "darts-score-v8";
 const APP_FILES = ["./", "./index.html", "./camera-scoring.js", "./manifest.webmanifest", "./icon.svg", "./apple-touch-icon.png"];
 
 self.addEventListener("install", event => {
