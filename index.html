@@ -696,13 +696,20 @@
             return `<path class="board-hit" d="${boardSectorPath(ring.inner, ring.outer, centerAngle - 9, centerAngle + 9)}" fill="${fill}" stroke="#24231f" stroke-width="1" data-number="${number}" data-multiplier="${ring.multiplier}" role="button" tabindex="${disabled ? "-1" : "0"}" aria-label="${multiplierLabel}${number}" ${disabled ? 'aria-disabled="true"' : ""}><title>${multiplierLabel}${number}</title></path>`;
           }).join("");
         }).join("");
+        const numberDividers = order.map((_, index) => {
+          const angle = -99 + index * 18;
+          const inner = boardPoint(138, angle);
+          const outer = boardPoint(149, angle);
+          return `<line x1="${inner.x.toFixed(2)}" y1="${inner.y.toFixed(2)}" x2="${outer.x.toFixed(2)}" y2="${outer.y.toFixed(2)}" stroke="#8d8a82" stroke-width="1.25"/>`;
+        }).join("");
         const labels = order.map((number, index) => {
-          const point = boardPoint(148, -90 + index * 18);
+          const point = boardPoint(144, -90 + index * 18);
           return `<text class="board-label" x="${point.x.toFixed(2)}" y="${point.y.toFixed(2)}">${number}</text>`;
         }).join("");
         return `<svg class="dartboard" viewBox="0 0 300 300" role="group" aria-label="Dartsbord; tik op een vak om een dart in te voeren">
-          <circle cx="150" cy="150" r="139" fill="#24231f"/>
+          <circle cx="150" cy="150" r="149" fill="#24231f"/>
           ${sectors}
+          ${numberDividers}
           <circle class="board-hit" cx="150" cy="150" r="28" fill="#2f6953" stroke="#24231f" stroke-width="1" data-number="25" data-multiplier="1" role="button" tabindex="${disabled ? "-1" : "0"}" aria-label="25" ${disabled ? 'aria-disabled="true"' : ""}><title>25</title></circle>
           <circle class="board-hit" cx="150" cy="150" r="13" fill="#943d3b" stroke="#24231f" stroke-width="1" data-number="25" data-multiplier="2" role="button" tabindex="${disabled ? "-1" : "0"}" aria-label="Bull 50" ${disabled ? 'aria-disabled="true"' : ""}><title>Bull 50</title></circle>
           ${labels}
