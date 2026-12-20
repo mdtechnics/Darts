@@ -1,7 +1,7 @@
 "use strict";
 
-const CACHE_NAME = "darts-score-v3";
-const APP_FILES = ["./", "./index.html", "./camera-scoring.js", "./manifest.webmanifest", "./icon.svg"];
+const CACHE_NAME = "darts-score-v7";
+const APP_FILES = ["./", "./index.html", "./camera-scoring.js", "./manifest.webmanifest", "./icon.svg", "./apple-touch-icon.png"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(APP_FILES)));

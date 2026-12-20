@@ -7,8 +7,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Darts">
+  <meta name="mobile-web-app-capable" content="yes">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <title>Darts — score bijhouden</title>
   <style>
     :root {
@@ -287,11 +289,39 @@
     .manual-options { display: grid; gap: 9px; margin-top: 12px; }
     .manual-check { display: flex; align-items: flex-start; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
     .manual-check input { width: 17px; height: 17px; flex: 0 0 auto; margin: 0; accent-color: var(--red); }
+    .manual-scoreboard { display: grid; gap: 3px; margin: 0 -18px 14px; overflow: hidden; border-radius: 14px; }
+    .manual-player-card { padding: 11px 15px 13px; background: #41404b; color: #fff; text-align: center; }
+    .manual-player-card.active { background: #315867; }
+    .manual-player-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+    .manual-player-name { overflow: hidden; font-size: 16px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+    .manual-player-score { margin: 1px 0 3px; font-size: clamp(68px, 19vw, 100px); font-weight: 800; letter-spacing: -.08em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .manual-player-average { height: 4px; border-radius: 99px; background: #00e5db; }
+    .manual-score-entry { padding: 14px; }
+    .manual-score-display { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .manual-score-display span { color: var(--muted); font-size: 12px; font-weight: 700; }
+    .manual-score-value { min-width: 2ch; font-size: 30px; font-weight: 850; font-variant-numeric: tabular-nums; text-align: right; }
+    .manual-dart-count { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 10px; }
+    .manual-dart-count .multiplier { min-height: 35px; }
+    .manual-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+    .manual-key {
+      min-height: 51px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #f5f3ed;
+      font-size: 20px;
+      font-weight: 750;
+      touch-action: manipulation;
+    }
+    .manual-key.bust { background: #eee2dc; color: var(--red-dark); font-size: 13px; font-weight: 850; }
+    .manual-key.utility { color: var(--muted); font-size: 16px; }
+    .manual-score-entry .manual-options { margin: 12px 1px 0; }
+    .manual-score-entry .entry-footer { grid-template-columns: 1fr 1.4fr; }
+    .manual-score-entry .rule-note { margin-top: 10px; }
     .camera-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
     .camera-controls .quiet-button { min-height: 43px; }
     .camera-view { position: relative; overflow: hidden; width: 100%; margin: 10px 0; border-radius: 12px; background: #171714; }
     .camera-video { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; }
-    .camera-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .camera-overlay { position: absolute; inset: auto; pointer-events: none; }
     .camera-overlay .calibration-mark { fill: none; stroke: #ffd447; stroke-width: .8; }
     .camera-overlay .dart-mark { fill: #b7f16d; stroke: #151510; stroke-width: .8; }
     .camera-overlay .candidate-mark { fill: #ff684d; stroke: #fff; stroke-width: .9; }
@@ -339,7 +369,7 @@
       "use strict";
 
       const STORAGE_KEY = "darts-score-app-v1";
-      const CAMERA_CALIBRATION_KEY = "darts-camera-calibration-v1";
+      const CAMERA_CALIBRATION_KEY = "darts-camera-calibration-v2";
       const MULTIPLIERS = [1, 2, 3];
       const FINAL_DOUBLES = [20, 16, 18, 12, 10, 8, 14, 6, 4, 2, 1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 25];
       const TARGETS = [
@@ -360,6 +390,10 @@
       let game = null;
       let selectedMultiplier = 1;
       let entryMode = "buttons";
+      let manualInputValue = "";
+      let manualDartsThrown = 3;
+      let manualOpenedThisTurn = false;
+      let manualDoubleOutConfirmed = false;
       let undoStack = [];
       let toastTimer;
       let cameraCalibration = null;
@@ -402,12 +436,12 @@
         }
       }
 
-      function showToast(message) {
+      function showToast(message, duration = 2600) {
         const toast = byId("toast");
         toast.textContent = message;
         toast.classList.remove("hidden");
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.classList.add("hidden"), 2600);
+        toastTimer = setTimeout(() => toast.classList.add("hidden"), duration);
       }
 
       function renderSetup() {
@@ -418,7 +452,7 @@
           <div class="player-entry">
             <span class="player-index">${index + 1}</span>
             <input class="field player-name" maxlength="24" aria-label="Naam speler ${index + 1}" value="${escapeHTML(name)}">
-            <button class="icon-button remove-player" type="button" aria-label="Verwijder speler ${index + 1}" data-index="${index}" ${setup.names.length <= 2 ? "disabled" : ""}>−</button>
+            <button class="icon-button remove-player" type="button" aria-label="Verwijder speler ${index + 1}" data-index="${index}" ${setup.names.length <= 1 ? "disabled" : ""}>−</button>
           </div>`).join("");
         byId("setup-screen").innerHTML = `
           <h1>Wie gooit er?</h1>
@@ -459,7 +493,7 @@
         });
         byId("player-list").addEventListener("click", event => {
           const button = event.target.closest(".remove-player");
-          if (!button || setup.names.length <= 2) return;
+          if (!button || setup.names.length <= 1) return;
           readSetupFields();
           setup.names.splice(Number(button.dataset.index), 1);
           saveState();
@@ -501,6 +535,10 @@
         };
         undoStack = [];
         selectedMultiplier = 1;
+        manualInputValue = "";
+        manualDartsThrown = 3;
+        manualOpenedThisTurn = false;
+        manualDoubleOutConfirmed = false;
         saveState();
         renderGame();
       }
@@ -672,19 +710,24 @@
       }
 
       function cameraCalibrationStatus() {
-        if (cameraCalibrationStep === 1) return "Kalibratie 1/2: tik op het exacte midden van de bull.";
-        if (cameraCalibrationStep === 2) return "Kalibratie 2/2: tik op de buitenrand van de dubbelring, in de richting van vak 20.";
-        if (cameraCalibration) return "Gekalibreerd. Houd de camera op dezelfde plek en richt deze zo recht mogelijk op het bord.";
+        const points = [
+          "tik op de buitenrand van de dubbelring in vak 20",
+          "tik daarna op dezelfde rand in vak 6",
+          "tik daarna op dezelfde rand in vak 3",
+          "tik als laatste op dezelfde rand in vak 19"
+        ];
+        if (cameraCalibrationStep > 0) return `Kalibratie ${cameraCalibrationStep}/4: ${points[cameraCalibrationStep - 1]}.`;
+        if (cameraCalibration) return "Perspectief gekalibreerd. Kalibreer opnieuw als je de camera verplaatst of draait.";
         return "Nog niet gekalibreerd. Kalibreer eerst het bord voor automatische scoreherkenning.";
       }
 
       function renderCameraOverlay() {
-        const calibrationMarks = cameraCalibration
-          ? `<circle class="calibration-mark" cx="${(cameraCalibration.centerX * 100).toFixed(2)}" cy="${(cameraCalibration.centerY * 100).toFixed(2)}" r="2.1"/>
-             <circle class="calibration-mark" cx="${(cameraCalibration.edgeX * 100).toFixed(2)}" cy="${(cameraCalibration.edgeY * 100).toFixed(2)}" r="2.1"/>`
-          : cameraCalibrationDraft
-            ? `<circle class="calibration-mark" cx="${(cameraCalibrationDraft.centerX * 100).toFixed(2)}" cy="${(cameraCalibrationDraft.centerY * 100).toFixed(2)}" r="2.1"/>`
-            : "";
+        const calibrationPoints = cameraCalibration
+          ? cameraCalibration.points
+          : cameraCalibrationDraft || [];
+        const calibrationMarks = calibrationPoints.map(point =>
+          `<circle class="calibration-mark" cx="${(point.x * 100).toFixed(2)}" cy="${(point.y * 100).toFixed(2)}" r="1.8"/>`
+        ).join("");
         const dartMarks = game.darts.filter(hit => Number.isFinite(hit.cameraX) && Number.isFinite(hit.cameraY)).map((hit, index) =>
           `<circle class="dart-mark" cx="${(hit.cameraX * 100).toFixed(2)}" cy="${(hit.cameraY * 100).toFixed(2)}" r="1.8"><title>${index + 1}: ${hitLabel(hit)}</title></circle>`
         ).join("");
@@ -715,7 +758,7 @@
             <button type="button" class="quiet-button" data-action="${streamIsActive ? "camera-stop" : "camera-start"}">${streamIsActive ? "Camera uitzetten" : "Camera starten"}</button>
             <button type="button" class="quiet-button" data-action="camera-calibrate" ${!streamIsActive || inputDisabled ? "disabled" : ""}>${calibrationButtonLabel}</button>
             ${detectButton}
-            <button type="button" class="quiet-button" data-action="camera-manual" ${!streamIsActive || !cameraCalibration || inputDisabled || game.darts.length >= 3 ? "disabled" : ""}>${cameraManualMode ? "Tik op het bord…" : "Punt handmatig markeren"}</button>
+            <button type="button" class="quiet-button" data-action="camera-manual" ${!streamIsActive || !cameraCalibration || !cameraDetectionActive || inputDisabled || game.darts.length >= 3 ? "disabled" : ""}>${cameraManualMode ? "Tik op het bord…" : "Punt handmatig markeren"}</button>
             <button type="button" class="quiet-button" data-action="camera-miss" ${inputDisabled || game.darts.length >= 3 ? "disabled" : ""}>Mis gegooid</button>
             ${cameraCalibration ? `<button type="button" class="quiet-button" data-action="camera-clear-calibration">Kalibratie wissen</button>` : ""}
           </div>
@@ -726,14 +769,16 @@
             ${renderCameraOverlay()}
           </div>` : `<div class="camera-status">Het camerabeeld verschijnt hier. Camerabeelden blijven op dit toestel en worden niet opgeslagen of geüpload.</div>`}
           ${candidate}
-          <p class="camera-note">Zet de telefoon vast en richt hem recht op het bord. Na iedere beurt haal je de darts uit het bord en stel je opnieuw een lege referentie in. Controleer herkende darts voordat je ze toevoegt; schaduwen, beweging of een verschoven camera kunnen de herkenning beïnvloeden.</p>`;
+          <p class="camera-note">Houd het hele bord scherp in beeld. De kalibratie corrigeert perspectief voor opstellingen tot circa 2 meter en 45°; kalibreer opnieuw als je de camera verplaatst of draait. Haal na iedere beurt de darts uit het bord en stel opnieuw een lege referentie in. Controleer elke herkende score voordat je deze toevoegt.</p>`;
       }
 
       function loadCameraCalibration() {
         try {
           const saved = JSON.parse(localStorage.getItem(CAMERA_CALIBRATION_KEY) || "null");
-          if (saved && [saved.centerX, saved.centerY, saved.edgeX, saved.edgeY, saved.imageWidth, saved.imageHeight, saved.radiusFraction].every(Number.isFinite) &&
-              saved.imageWidth > 0 && saved.imageHeight > 0 && saved.radiusFraction > 0) {
+          if (saved && saved.version === 2 && Array.isArray(saved.points) && saved.points.length === 4 &&
+              saved.points.every(point => point && Number.isFinite(point.x) && Number.isFinite(point.y)) &&
+              Array.isArray(saved.homography) && saved.homography.length === 9 && saved.homography.every(Number.isFinite) &&
+              Array.isArray(saved.inverseHomography) && saved.inverseHomography.length === 9 && saved.inverseHomography.every(Number.isFinite)) {
             cameraCalibration = saved;
           }
         } catch (error) {
@@ -755,8 +800,9 @@
       function captureCameraFrame() {
         const video = byId("camera-video");
         if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
-        const width = 320;
-        const height = Math.max(1, Math.round(width * video.videoHeight / video.videoWidth));
+        const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+        const width = Math.max(1, Math.round(video.videoWidth * scale));
+        const height = Math.max(1, Math.round(video.videoHeight * scale));
         if (!cameraCanvas) cameraCanvas = document.createElement("canvas");
         cameraCanvas.width = width;
         cameraCanvas.height = height;
@@ -777,9 +823,11 @@
           cameraScanTimer = null;
           return;
         }
+        video.onresize = positionCameraOverlay;
         if (video.srcObject !== cameraStream) {
           video.srcObject = cameraStream;
           video.onloadedmetadata = () => {
+            positionCameraOverlay();
             video.play().catch(error => {
               console.error("Cameravoorbeeld kon niet worden gestart.", error);
               cameraStatus = "Het camerabeeld kon niet worden gestart. Controleer de cameratoestemming.";
@@ -788,7 +836,36 @@
             });
           };
         }
+        positionCameraOverlay();
         if (!cameraScanTimer) cameraScanTimer = setInterval(scanCameraFrame, 400);
+      }
+
+      function cameraContentBounds(video) {
+        const bounds = video.getBoundingClientRect();
+        if (!bounds.width || !bounds.height || !video.videoWidth || !video.videoHeight) return null;
+        const videoAspect = video.videoWidth / video.videoHeight;
+        const boxAspect = bounds.width / bounds.height;
+        const width = videoAspect > boxAspect ? bounds.width : bounds.height * videoAspect;
+        const height = videoAspect > boxAspect ? bounds.width / videoAspect : bounds.height;
+        return {
+          left: bounds.left + (bounds.width - width) / 2,
+          top: bounds.top + (bounds.height - height) / 2,
+          width,
+          height
+        };
+      }
+
+      function positionCameraOverlay() {
+        const video = byId("camera-video");
+        const overlay = video && video.nextElementSibling;
+        const parent = video && video.parentElement;
+        const content = video && cameraContentBounds(video);
+        if (!video || !overlay || !parent || !content) return;
+        const parentBounds = parent.getBoundingClientRect();
+        overlay.style.left = `${content.left - parentBounds.left}px`;
+        overlay.style.top = `${content.top - parentBounds.top}px`;
+        overlay.style.width = `${content.width}px`;
+        overlay.style.height = `${content.height}px`;
       }
 
       async function startCamera() {
@@ -802,7 +879,7 @@
         try {
           cameraStream = await navigator.mediaDevices.getUserMedia({
             audio: false,
-            video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }
+            video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } }
           });
           if (entryMode !== "camera" || !game) {
             for (const track of cameraStream.getTracks()) track.stop();
@@ -899,53 +976,46 @@
 
       function cameraPointFromEvent(event) {
         const video = byId("camera-video");
-        if (!video || !video.videoWidth || !video.videoHeight) return null;
-        const bounds = video.getBoundingClientRect();
-        if (!bounds.width || !bounds.height) return null;
+        const bounds = video && cameraContentBounds(video);
+        if (!video || !bounds) return null;
+        const x = (event.clientX - bounds.left) / bounds.width;
+        const y = (event.clientY - bounds.top) / bounds.height;
+        if (x < 0 || x > 1 || y < 0 || y > 1) return null;
         return {
-          x: Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
-          y: Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)),
-          imageWidth: video.videoWidth,
-          imageHeight: video.videoHeight
+          x,
+          y
         };
       }
 
       function handleCameraVideoClick(event) {
         const point = cameraPointFromEvent(event);
         if (!point) return;
-        if (cameraCalibrationStep === 1) {
-          cameraCalibrationDraft = { centerX: point.x, centerY: point.y, imageWidth: point.imageWidth, imageHeight: point.imageHeight };
-          cameraCalibrationStep = 2;
-          cameraStatus = "Middelpunt gemarkeerd.";
-          renderGame();
-          return;
-        }
-        if (cameraCalibrationStep === 2 && cameraCalibrationDraft) {
-          const radius = Math.hypot(
-            (point.x - cameraCalibrationDraft.centerX) * point.imageWidth,
-            (point.y - cameraCalibrationDraft.centerY) * point.imageHeight
-          );
-          const minimumDimension = Math.min(point.imageWidth, point.imageHeight);
-          if (radius < minimumDimension * 0.12 || radius > minimumDimension * 0.49) {
-            showToast("Dat lijkt geen buitenrand van het bord. Tik opnieuw op de dubbelring.");
+        if (cameraCalibrationStep > 0) {
+          if (!cameraCalibrationDraft) cameraCalibrationDraft = [];
+          cameraCalibrationDraft.push({ x: point.x, y: point.y });
+          if (cameraCalibrationStep < 4) {
+            cameraCalibrationStep++;
+            cameraStatus = `Punt ${cameraCalibrationStep - 1} gemarkeerd.`;
+            renderGame();
             return;
           }
-          cameraCalibration = {
-            centerX: cameraCalibrationDraft.centerX,
-            centerY: cameraCalibrationDraft.centerY,
-            edgeX: point.x,
-            edgeY: point.y,
-            imageWidth: point.imageWidth,
-            imageHeight: point.imageHeight,
-            radiusFraction: radius / minimumDimension
-          };
+          try {
+            cameraCalibration = window.DartsCamera.createCalibration(cameraCalibrationDraft);
+          } catch (error) {
+            cameraCalibrationDraft.pop();
+            cameraCalibrationStep = 4;
+            cameraStatus = "Kalibratiepunt ongeldig. Tik het vierde punt opnieuw aan.";
+            showToast(error.message);
+            renderGame();
+            return;
+          }
           cameraCalibrationStep = 0;
           cameraCalibrationDraft = null;
           cameraDetectionActive = false;
           cameraBaselineFrame = null;
           cameraPreviousFrame = null;
           saveCameraCalibration();
-          cameraStatus = "Kalibratie opgeslagen op dit toestel. Stel een leeg bord in als referentie.";
+          cameraStatus = "Perspectiefkalibratie opgeslagen. Stel een leeg bord in als referentie.";
           renderGame();
           return;
         }
@@ -1019,11 +1089,33 @@
             <div class="pill-score">${item.remaining}</div><div class="pill-avg">3-dartgem. ${average}</div>
           </div>`;
         }).join("");
+        const manualPlayers = game.players.map((item, index) => {
+          const average = item.dartsThrown ? (item.totalPoints / item.dartsThrown * 3).toFixed(2) : "0.00";
+          return `<div class="manual-player-card ${index === game.currentIndex ? "active" : ""}">
+            <div class="manual-player-meta">
+              <span>Legs: ${item.legs}</span>
+              <span class="manual-player-name">${escapeHTML(item.name)}${index === game.currentIndex ? " · aan de beurt" : ""}</span>
+              <span>Avg: ${average}</span>
+            </div>
+            <div class="manual-player-score">${item.remaining}</div>
+            <div class="manual-player-average"></div>
+          </div>`;
+        }).join("");
+        const manualScore = manualInputValue === "" ? null : Number(manualInputValue);
+        const manualScoreValid = manualScore !== null && Number.isInteger(manualScore) &&
+          manualScore >= 0 && manualScore <= manualDartsThrown * 60;
+        const manualDartButtons = [1, 2, 3].map(count =>
+          `<button type="button" class="multiplier ${manualDartsThrown === count ? "selected" : ""}" data-action="manual-dart-count" data-value="${count}" aria-pressed="${manualDartsThrown === count}">${count} ${count === 1 ? "dart" : "darts"}</button>`
+        ).join("");
+        const dartInputClosed = turnIsOver(player, game.darts);
+        const inputDisabled = game.matchWinner || dartInputClosed;
+        const manualNumberButtons = Array.from({ length: 9 }, (_, index) => index + 1).map(number =>
+          `<button type="button" class="manual-key" data-action="manual-digit" data-value="${number}" ${inputDisabled ? "disabled" : ""}>${number}</button>`
+        ).join("");
         const dartSlots = [0, 1, 2].map(index => {
           const hit = game.darts[index];
           return `<button type="button" class="dart-chip ${hit ? "filled" : ""} ${hit ? "remove" : ""}" data-action="remove-dart" data-index="${index}" ${index >= game.darts.length ? "disabled" : ""} aria-label="${hit ? `Verwijder dart ${hitLabel(hit)}` : `Dart ${index + 1} invoeren`}">${hit ? `${hitLabel(hit)} · ${hitPoints(hit)}` : `Dart ${index + 1}`}</button>`;
         }).join("");
-        const dartInputClosed = turnIsOver(player, game.darts);
         const preview = scoreVisit(player, game.darts);
         const previewLastHit = game.darts[game.darts.length - 1];
         const previewIsOut = game.darts.length > 0 && preview.score === 0 &&
@@ -1037,7 +1129,6 @@
           `<button type="button" class="segment-button" data-action="hit" data-number="${number}" ${game.darts.length >= 3 || game.matchWinner || dartInputClosed ? "disabled" : ""}>${number}</button>`
         ).join("");
         const canSubmit = game.darts.length > 0 && !game.matchWinner;
-        const inputDisabled = game.matchWinner || dartInputClosed;
         const entryModes = [
           ["buttons", "Knoppen"],
           ["board", "Dartsbord"],
@@ -1050,46 +1141,57 @@
             ? `${renderDartboard(inputDisabled)}
             <p class="rule-note">Tik op het vak dat je hebt geraakt. Een tik buiten het bord telt als mis.</p>`
             : entryMode === "manual"
-              ? `<div class="manual-score-grid">
-                <label><span class="field-label">Totaal deze beurt</span><input id="manual-score" class="field" type="number" inputmode="numeric" min="0" max="180" step="1" placeholder="0–180" ${inputDisabled ? "disabled" : ""}></label>
-                <label><span class="field-label">Darts gegooid</span><select id="manual-darts" ${inputDisabled ? "disabled" : ""}><option value="3">3 darts</option><option value="2">2 darts</option><option value="1">1 dart</option></select></label>
+              ? `<div class="manual-score-display" aria-live="polite">
+                <span>Ingevoerde score · max ${manualDartsThrown * 60}</span>
+                <strong class="manual-score-value">${manualInputValue || "0"}</strong>
+              </div>
+              <div class="manual-dart-count" aria-label="Aantal gegooide darts">${manualDartButtons}</div>
+              <div class="manual-keypad" aria-label="Score invoeren">
+                ${manualNumberButtons}
+                <button type="button" class="manual-key bust" data-action="manual-bust" ${inputDisabled ? "disabled" : ""}>BUST</button>
+                <button type="button" class="manual-key" data-action="manual-digit" data-value="0" ${inputDisabled ? "disabled" : ""}>0</button>
+                <button type="button" class="manual-key utility" data-action="manual-backspace" aria-label="Laatste cijfer wissen" ${inputDisabled ? "disabled" : ""}>⌫</button>
               </div>
               <div class="manual-options">
-                ${game.doubleIn && !player.opened ? `<label class="manual-check"><input id="manual-opened" type="checkbox" ${inputDisabled ? "disabled" : ""}><span>Ik heb deze beurt met een dubbel geopend (score is het totaal ná het openen).</span></label>` : ""}
-                ${game.doubleOut ? `<label class="manual-check"><input id="manual-double-out" type="checkbox" ${inputDisabled ? "disabled" : ""}><span>Ik heb met een dubbel uitgegooid als deze score precies op nul eindigt.</span></label>` : ""}
+                ${game.doubleIn && !player.opened ? `<label class="manual-check"><input id="manual-opened" type="checkbox" ${manualOpenedThisTurn ? "checked" : ""} ${inputDisabled ? "disabled" : ""}><span>Ik heb deze beurt met een dubbel geopend (score is het totaal ná het openen).</span></label>` : ""}
+                ${game.doubleOut ? `<label class="manual-check"><input id="manual-double-out" type="checkbox" ${manualDoubleOutConfirmed ? "checked" : ""} ${inputDisabled ? "disabled" : ""}><span>Ik heb met een dubbel uitgegooid als deze score precies op nul eindigt.</span></label>` : ""}
               </div>
-              <p class="rule-note">Bij handmatige invoer controleert de app de darts niet afzonderlijk. Bustregels en scoreverwerking blijven actief.</p>`
+              <p class="rule-note">Voer de totaalscore van deze beurt in. Bij handmatige invoer controleert de app de afzonderlijke darts niet.</p>`
               : `<div class="multiplier-row" aria-label="Kies score-ring">${multiplierButtons}</div>
               <div class="segment-grid">${numberButtons}
                 <button type="button" class="segment-button bull" data-action="hit" data-number="25" data-multiplier="1" ${inputDisabled || game.darts.length >= 3 ? "disabled" : ""}>25</button>
                 <button type="button" class="segment-button bull" data-action="hit" data-number="25" data-multiplier="2" ${inputDisabled || game.darts.length >= 3 ? "disabled" : ""}>Bull 50</button>
                 <button type="button" class="segment-button miss" data-action="hit" data-number="0" data-multiplier="1" ${inputDisabled || game.darts.length >= 3 ? "disabled" : ""}>Mis</button>
               </div>`;
+        const scoreDisplay = entryMode === "manual"
+          ? `<div class="manual-scoreboard" aria-label="Scores van alle spelers">${manualPlayers}</div>`
+          : `<div class="score-card">
+              <div class="turn-name">${escapeHTML(player.name)} · aan de beurt</div>
+              <div class="score-value">${player.remaining}</div>
+              <div class="score-bottom"><span>Deze beurt <strong>${previewIsBust ? "BUST · 0" : preview.points}</strong></span>
+                <div class="turn-darts">${[0, 1, 2].map((_, index) => `<span class="dart-dot ${game.darts[index] ? "" : "empty"}">${game.darts[index] ? hitLabel(game.darts[index]) : index + 1}</span>`).join("")}</div>
+              </div>
+            </div>`;
+        const playerDisplay = entryMode === "manual" ? "" : `<div class="panel"><div class="players-strip">${playerPills}</div></div>`;
         byId("game-screen").innerHTML = `
           <div class="match-topline"><span class="match-label">Leg ${game.legNumber}</span><span class="match-info">Best of ${game.bestOf}</span></div>
           ${winnerNotice}
-          <div class="score-card">
-            <div class="turn-name">${escapeHTML(player.name)} · aan de beurt</div>
-            <div class="score-value">${player.remaining}</div>
-            <div class="score-bottom"><span>Deze beurt <strong>${previewIsBust ? "BUST · 0" : preview.points}</strong></span>
-              <div class="turn-darts">${[0, 1, 2].map((_, index) => `<span class="dart-dot ${game.darts[index] ? "" : "empty"}">${game.darts[index] ? hitLabel(game.darts[index]) : index + 1}</span>`).join("")}</div>
-            </div>
-          </div>
+          ${scoreDisplay}
           ${checkout ? `<div class="checkout-card ${checkout.type === "no-out" ? "no-out" : ""}">
             <div><div class="checkout-title">${checkout.type === "finish" ? "Checkout" : checkout.type === "setup" ? "Advies" : "Volgende zet"}</div>
               <div class="checkout-line">${checkout.line}</div><div class="checkout-note">${checkout.note}</div></div>
             <div class="checkout-count">${checkout.darts ? `${checkout.darts} ${checkout.darts === 1 ? "dart" : "darts"}` : "→"}</div>
           </div>` : ""}
-          <div class="panel"><div class="players-strip">${playerPills}</div></div>
+          ${playerDisplay}
           ${game.legWinner || game.matchWinner ? "" : `
-          <div class="panel entry-panel">
+          <div class="panel entry-panel ${entryMode === "manual" ? "manual-score-entry" : ""}">
             <div class="entry-header"><span class="entry-heading">${entryMode === "manual" ? "Voer totaalscore in" : entryMode === "camera" ? "Automatische cameradetectie" : "Voer je darts in"}</span><span class="entry-count">${entryMode === "manual" ? "score per beurt" : `${game.darts.length}/3 ingevoerd`}</span></div>
             <div class="entry-modes">${entryModes}</div>
             ${entryMode === "manual" ? "" : `<div class="dart-list">${dartSlots}</div>`}
             ${inputPanel}
             <div class="entry-footer">
               <button type="button" class="secondary-button" data-action="${entryMode === "manual" ? "clear-manual" : "clear-darts"}">Wissen</button>
-              <button type="button" class="primary-button" data-action="${entryMode === "manual" ? "submit-manual" : "submit"}" ${entryMode === "manual" ? inputDisabled ? "disabled" : "" : canSubmit ? "" : "disabled"}>Beurt afronden</button>
+              <button type="button" class="primary-button" data-action="${entryMode === "manual" ? "submit-manual" : "submit"}" ${entryMode === "manual" ? inputDisabled || !manualScoreValid ? "disabled" : "" : canSubmit ? "" : "disabled"}>Beurt afronden</button>
             </div>
             <p class="rule-note">${game.doubleIn && !player.opened ? "Double in: je score begint te tellen zodra je een dubbel raakt." : game.doubleOut ? "Double out: uitgooien kan alleen met een dubbel of bull." : "Straight out: je mag exact op nul eindigen met elke dart."}</p>
           </div>`}
@@ -1106,36 +1208,10 @@
           event.preventDefault();
           addHit(Number(hit.dataset.number), Number(hit.dataset.multiplier));
         };
-        const manualScore = byId("manual-score");
-        if (manualScore) {
-          const manualDarts = byId("manual-darts");
-          const updatePreview = () => {
-            const rawScore = manualScore.value;
-            const points = Number(rawScore);
-            const maxPoints = Number(manualDarts.value) * 60;
-            manualScore.max = String(maxPoints);
-            const opened = player.opened || Boolean(byId("manual-opened") && byId("manual-opened").checked);
-            const countedPoints = game.doubleIn && !opened ? 0 : points;
-            const remaining = player.remaining - countedPoints;
-            const exactOut = remaining === 0 && (!game.doubleOut || Boolean(byId("manual-double-out") && byId("manual-double-out").checked));
-            const bust = remaining < 0 || (remaining === 1 && game.doubleOut) || (remaining === 0 && !exactOut);
-            byId("game-screen").querySelector(".score-value").textContent =
-              rawScore === "" || !Number.isInteger(points) || points < 0 || points > maxPoints
-                ? String(player.remaining)
-                : bust ? "BUST" : String(remaining);
-            byId("game-screen").querySelector(".score-bottom strong").textContent =
-              rawScore === "" || !Number.isInteger(points) || points < 0 || points > maxPoints
-                ? "0"
-                : bust ? "BUST · 0" : String(countedPoints);
-          };
-          manualScore.oninput = updatePreview;
-          manualDarts.onchange = updatePreview;
-          updatePreview();
-          const openedCheckbox = byId("manual-opened");
-          const doubleOutCheckbox = byId("manual-double-out");
-          if (openedCheckbox) openedCheckbox.onchange = updatePreview;
-          if (doubleOutCheckbox) doubleOutCheckbox.onchange = updatePreview;
-        }
+        const openedCheckbox = byId("manual-opened");
+        const doubleOutCheckbox = byId("manual-double-out");
+        if (openedCheckbox) openedCheckbox.onchange = () => { manualOpenedThisTurn = openedCheckbox.checked; };
+        if (doubleOutCheckbox) doubleOutCheckbox.onchange = () => { manualDoubleOutConfirmed = doubleOutCheckbox.checked; };
       }
 
       function handleGameClick(event) {
@@ -1162,12 +1238,33 @@
         if (action === "input-mode") {
           const nextMode = button.dataset.mode;
           if (entryMode === "camera" && nextMode !== "camera") stopCamera();
+          if (nextMode !== entryMode) {
+            manualInputValue = "";
+            manualOpenedThisTurn = false;
+            manualDoubleOutConfirmed = false;
+          }
           entryMode = nextMode;
           if (entryMode === "manual" && game.darts.length) {
             game.darts = [];
             saveState();
           }
           renderGame();
+        } else if (action === "manual-digit") {
+          const nextValue = `${manualInputValue}${button.dataset.value}`.replace(/^0+(?=\d)/, "");
+          if (Number(nextValue) > manualDartsThrown * 60) {
+            showToast(`Maximaal ${manualDartsThrown * 60} punten met ${manualDartsThrown} ${manualDartsThrown === 1 ? "dart" : "darts"}.`);
+            return;
+          }
+          manualInputValue = nextValue;
+          renderGame();
+        } else if (action === "manual-backspace") {
+          manualInputValue = manualInputValue.slice(0, -1);
+          renderGame();
+        } else if (action === "manual-dart-count") {
+          manualDartsThrown = Number(button.dataset.value);
+          renderGame();
+        } else if (action === "manual-bust") {
+          submitManualBust();
         } else if (action === "multiplier") {
           selectedMultiplier = Number(button.dataset.value);
           renderGame();
@@ -1187,12 +1284,10 @@
           saveState();
           renderGame();
         } else if (action === "clear-manual") {
-          const score = byId("manual-score");
-          if (score) score.value = "";
-          const opened = byId("manual-opened");
-          if (opened) opened.checked = false;
-          const doubleOut = byId("manual-double-out");
-          if (doubleOut) doubleOut.checked = false;
+          manualInputValue = "";
+          manualOpenedThisTurn = false;
+          manualDoubleOutConfirmed = false;
+          renderGame();
         } else if (action === "submit") {
           submitVisit();
         } else if (action === "submit-manual") {
@@ -1210,9 +1305,9 @@
           cameraPendingHit = null;
           cameraPendingFrame = null;
           cameraManualMode = false;
-          cameraCalibrationDraft = null;
+          cameraCalibrationDraft = [];
           cameraCalibrationStep = 1;
-          cameraStatus = "Tik op het midden van de bull in het camerabeeld.";
+          cameraStatus = "Markeer achtereenvolgens de buitenrand bij 20, 6, 3 en 19.";
           renderGame();
         } else if (action === "camera-start-detection") {
           startCameraDetection();
@@ -1294,34 +1389,47 @@
       }
 
       function submitManualVisit() {
-        const scoreField = byId("manual-score");
-        const points = Number(scoreField.value);
-        const dartsThrown = Number(byId("manual-darts").value);
+        const points = manualInputValue === "" ? NaN : Number(manualInputValue);
+        const dartsThrown = manualDartsThrown;
         const maxPoints = dartsThrown * 60;
-        if (scoreField.value.trim() === "" || !Number.isInteger(points) || points < 0 || points > maxPoints) {
+        if (!game || game.matchWinner || !Number.isInteger(points) || points < 0 || points > maxPoints) {
           showToast(`Voer een totaalscore van 0 tot en met ${maxPoints} in voor ${dartsThrown} ${dartsThrown === 1 ? "dart" : "darts"}.`);
-          scoreField.focus();
           return;
         }
         const player = game.players[game.currentIndex];
-        const openedThisTurn = Boolean(byId("manual-opened") && byId("manual-opened").checked);
-        const opened = player.opened || openedThisTurn;
+        const opened = player.opened || manualOpenedThisTurn;
         const countedPoints = game.doubleIn && !opened ? 0 : points;
         const score = player.remaining - countedPoints;
-        const exactOut = score === 0 && (!game.doubleOut || Boolean(byId("manual-double-out") && byId("manual-double-out").checked));
+        const exactOut = score === 0 && (!game.doubleOut || manualDoubleOutConfirmed);
         const bust = score < 0 || (score === 1 && game.doubleOut) || (score === 0 && !exactOut);
         applyVisit({
           hits: [],
           score,
           opened,
           points: countedPoints,
+          enteredPoints: points,
           dartsThrown,
           exactOut,
           bust
         });
       }
 
-      function applyVisit({ hits, score, opened, points, dartsThrown, exactOut, bust }) {
+      function submitManualBust() {
+        if (!game || game.matchWinner) return;
+        const player = game.players[game.currentIndex];
+        applyVisit({
+          hits: [],
+          score: player.remaining,
+          opened: player.opened || manualOpenedThisTurn,
+          points: 0,
+          enteredPoints: 0,
+          dartsThrown: manualDartsThrown,
+          exactOut: false,
+          bust: true
+        });
+      }
+
+      function applyVisit({ hits, score, opened, points, enteredPoints = points, dartsThrown, exactOut, bust }) {
         const player = game.players[game.currentIndex];
         undoStack.push(clone(game));
         if (undoStack.length > 30) undoStack.shift();
@@ -1358,6 +1466,9 @@
             nextPlayer();
           }
         }
+        manualInputValue = "";
+        manualOpenedThisTurn = false;
+        manualDoubleOutConfirmed = false;
         if (game.legWinner || game.matchWinner) {
           stopCamera();
         } else if (entryMode === "camera") {
@@ -1370,8 +1481,10 @@
         }
         saveState();
         renderGame();
-        if (bust) showToast("Bust — score hersteld naar het begin van je beurt.");
-        else if (exactOut) showToast(game.matchWinner ? `${player.name} wint de wedstrijd!` : `${player.name} wint de leg!`);
+        const confirmation = bust
+          ? `BUST · ${enteredPoints} ingevoerd, 0 punten verwerkt`
+          : `Score ingevoerd: ${enteredPoints} punten${exactOut ? ` · ${game.matchWinner ? "wedstrijd gewonnen" : "leg gewonnen"}` : ""}`;
+        showToast(confirmation, 2000);
       }
 
       function nextPlayer() {
@@ -1406,6 +1519,7 @@
         }
       });
       window.addEventListener("pagehide", stopCamera);
+      window.addEventListener("resize", positionCameraOverlay);
       if ("serviceWorker" in navigator && location.protocol !== "file:") {
         navigator.serviceWorker.register("./service-worker.js").catch(error => {
           console.error("Offline-ondersteuning kon niet worden ingeschakeld.", error);
